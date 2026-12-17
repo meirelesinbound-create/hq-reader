@@ -114,6 +114,13 @@ hq-reader/
 - **Zoom guiado:** detecção local de calhas (linhas/colunas quase uniformes)
   no canvas para segmentar quadros; fallback grade 2×3. Sem OCR nem promessa
   de detecção perfeita de balões.
-- **Pendente, honesto:** CBR/CB7 (bibliotecas gratuitas com binário nativo ou
-  licença UnRAR restritiva), página dupla, edição manual de metadados,
-  perfis múltiplos e visão guiada por balão com OCR.
+- **CBR/CB7 na versão web:** libarchive.js 2.0.2 (MIT) + libarchive
+  (BSD-2-Clause, leitor próprio de RAR 4/5 e 7z, sem UnRAR) em WebAssembly,
+  embutido em base64 num chunk preguiçoso (~1,4 MB) fora do precache do
+  service worker — só baixa na primeira importação CBR/CB7 e depois fica em
+  cache para offline. Extração seletiva (só páginas/ComicInfo, resto pulado)
+  com limites de entradas/tamanho e rejeição de caminhos `../`. Licenças em
+  `docs/licencas-terceiros.md`. Na versão servidor/Docker, CBR/CB7 seguem
+  pendentes.
+- **Pendente, honesto:** CBR/CB7 no servidor, página dupla, edição manual de
+  metadados, perfis múltiplos e visão guiada por balão com OCR.

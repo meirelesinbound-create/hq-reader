@@ -2,7 +2,7 @@
 // App shell em cache para abrir offline; na versão servidor, edições baixadas
 // ficam em "hq-offline-v1" (Cache API) e são servidas mesmo sem rede.
 // Na versão web, as HQs ficam no IndexedDB — o SW só guarda o app.
-const SHELL = "hq-reader-shell-v3";
+const SHELL = "hq-reader-shell-v4";
 const OFFLINE = "hq-offline-v1";
 const PRECACHE = /*__PRECACHE__*/[];
 const scope = new URL(self.registration.scope);

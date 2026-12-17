@@ -147,7 +147,7 @@ async function handleFiles(files: FileList | null, notify: (m: string) => void) 
 function UploadButtons({ notify, refresh }: { notify: (m: string) => void; refresh: () => void }) {
   return <div className="actions">
     <label className="btn primary">{IS_LOCAL ? "＋ Importar HQs" : "＋ Enviar HQs"}
-      <input type="file" multiple accept=".cbz,.zip,.pdf" hidden
+      <input type="file" multiple accept={IS_LOCAL ? ".cbz,.cbr,.cb7,.zip,.rar,.7z,.pdf" : ".cbz,.zip,.pdf"} hidden
         onChange={async (e) => { await handleFiles(e.target.files, notify); refresh(); e.target.value = ""; }} /></label>
     {!IS_LOCAL && <button className="btn" onClick={async () => { const r = await post("/api/scan"); notify(`Varredura: ${r.added} novo(s), ${r.skipped} já conhecido(s).`); refresh(); }}>Varrer pasta</button>}
   </div>;
@@ -218,7 +218,7 @@ function Home(p: Shared & { goTab: (t: Tab) => void }) {
     {home.totalBooks === 0 && <div className="empty-box">
       <h2>Comece sua estante</h2>
       <p>{IS_LOCAL
-        ? "Importe arquivos CBZ, ZIP ou PDF das suas HQs — eles ficam guardados só neste aparelho, organizados por série e arco automaticamente. Esta versão web não sincroniza com o notebook."
+        ? "Importe arquivos CBZ, CBR, CB7, ZIP ou PDF das suas HQs — eles ficam guardados só neste aparelho, organizados por série e arco automaticamente. Esta versão web não sincroniza com o notebook."
         : "Envie arquivos CBZ, ZIP ou PDF das suas HQs — eles são organizados por série e arco automaticamente, com capa e ordem de leitura."}</p>
       <UploadButtons notify={p.notify} refresh={p.refresh} /></div>}
     <Shelf title="Continuar lendo">{home.continueReading.map((b: BookDTO) => <BookCard key={b.id} book={b} wide onOpen={() => p.read(b)} />)}</Shelf>

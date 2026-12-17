@@ -12,6 +12,7 @@
   "dependencies": {
     "@hq/shared": "*",
     "fflate": "^0.8.4",
+    "libarchive.js": "^2.0.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

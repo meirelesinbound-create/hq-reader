@@ -100,19 +100,39 @@ async function makeCover(page: Blob): Promise<Blob> {
   } catch { return page; }
 }
 
-async function extractCbz(buf: ArrayBuffer): Promise<{ pages: Blob[]; info: ComicInfo }> {
-  const files = unzipSync(new Uint8Array(buf), {
-    filter: (f) => !isJunkEntry(f.name) && f.originalSize <= MAX_ENTRY &&
-      (IMAGE_EXT.test(f.name) || /(^|\/)ComicInfo\.xml$/i.test(f.name)),
-  });
+const isComicInfo = (n: string) => /(^|\/)ComicInfo\.xml$/i.test(n);
+const isSafeEntry = (n: string) =>
+  !n.startsWith("/") && !/^[a-zA-Z]:/.test(n) && !n.split(/[\\/]/).includes("..");
+const acceptEntry = (n: string, size: number) =>
+  isSafeEntry(n) && !isJunkEntry(n) && size <= MAX_ENTRY && (IMAGE_EXT.test(n) || isComicInfo(n));
+
+function pagesFromEntries(files: Record<string, Uint8Array>): { pages: Blob[]; info: ComicInfo } {
   const names = Object.keys(files).filter((n) => IMAGE_EXT.test(n)).sort(naturalCompare);
   if (!names.length) throw new Error("nenhuma página de imagem encontrada no arquivo");
   if (names.length > MAX_PAGES) throw new Error(`páginas demais (${names.length} > ${MAX_PAGES})`);
-  const ciName = Object.keys(files).find((n) => /(^|\/)ComicInfo\.xml$/i.test(n));
+  const ciName = Object.keys(files).find(isComicInfo);
   const info = ciName ? parseComicInfoXml(strFromU8(files[ciName])) : {};
   const pages = names.map((n) => new Blob([files[n].buffer as ArrayBuffer],
     { type: MIME[n.split(".").pop()!.toLowerCase()] ?? "image/jpeg" }));
   return { pages, info };
+}
+async function extractCbz(buf: ArrayBuffer): Promise<{ pages: Blob[]; info: ComicInfo }> {
+  const files = unzipSync(new Uint8Array(buf), {
+    filter: (f) => acceptEntry(f.name, f.originalSize),
+  });
+  return pagesFromEntries(files);
+}
+async function extractCbrCb7(buf: ArrayBuffer): Promise<{ pages: Blob[]; info: ComicInfo }> {
+  let archive: typeof import("./archive");
+  try {
+    archive = await import("./archive");
+  } catch {
+    throw new Error("não foi possível baixar o leitor de CBR/CB7 — conecte-se à internet na primeira importação desse formato");
+  }
+  const entries = await archive.extractArchiveEntries(buf, acceptEntry);
+  const files: Record<string, Uint8Array> = {};
+  for (const e of entries) files[e.path] = e.data;
+  return pagesFromEntries(files);
 }
 async function extractPdf(buf: ArrayBuffer, onProgress: (pct: number) => void): Promise<{ pages: Blob[]; info: ComicInfo }> {
   const pdfjs = await import("pdfjs-dist");
@@ -138,8 +158,8 @@ async function extractPdf(buf: ArrayBuffer, onProgress: (pct: number) => void): 
 export interface ImportResult { duplicate: boolean; bookId?: number; error?: string; }
 export async function importLocalFile(file: File, onProgress: (pct: number) => void = () => {}): Promise<ImportResult> {
   const ext = file.name.split(".").pop()!.toLowerCase();
-  if (!["cbz", "zip", "pdf"].includes(ext))
-    throw new Error("formato ainda não suportado (use CBZ, ZIP ou PDF; CBR/CB7 estão no roteiro)");
+  if (!["cbz", "zip", "pdf", "cbr", "rar", "cb7", "7z"].includes(ext))
+    throw new Error("formato ainda não suportado (use CBZ, CBR, CB7, ZIP, RAR, 7Z ou PDF)");
   const buf = await file.arrayBuffer();
   const hash = await sha256(buf);
   const existing = await tx(["books"], "readonly", async (s) =>
@@ -149,7 +169,9 @@ export async function importLocalFile(file: File, onProgress: (pct: number) => v
   let pages: Blob[] = [], info: ComicInfo = {}, error: string | null = null;
   try {
     onProgress(10);
-    ({ pages, info } = ext === "pdf" ? await extractPdf(buf, onProgress) : await extractCbz(buf));
+    ({ pages, info } = ext === "pdf" ? await extractPdf(buf, onProgress)
+      : ["cbr", "rar", "cb7", "7z"].includes(ext) ? await extractCbrCb7(buf)
+      : await extractCbz(buf));
     onProgress(90);
   } catch (e) { error = e instanceof Error ? e.message : String(e); }
   const seriesName = info.series || parsed.series;
@@ -163,7 +185,8 @@ export async function importLocalFile(file: File, onProgress: (pct: number) => v
     const id = await nextId(s.books, s.meta, "books");
     const rec: BookRec = { id, seriesId: series.id, title: info.title || parsed.title,
       number: info.number ?? parsed.number, volume: info.volume ?? parsed.volume, year: info.year ?? parsed.year,
-      format: ext === "zip" ? "cbz" : ext, pageCount: pages.length, status: error ? "error" : "ready", error,
+      format: ext === "zip" ? "cbz" : ext === "rar" ? "cbr" : ext === "7z" ? "cb7" : ext,
+      pageCount: pages.length, status: error ? "error" : "ready", error,
       createdAt: now(), progressPage: 0, progressState: "unread", publisher: info.publisher ?? null,
       summary: info.summary ?? null, characters: info.characters ?? null, genre: info.genre ?? null,
       storyArc: info.storyArc ?? null, writer: info.writer ?? null, penciller: info.penciller ?? null,

@@ -24,7 +24,7 @@ automaticamente e você lê no celular, tablet ou notebook retomando de onde par
 
 É a mesma experiência (prateleiras, arcos, listas, favoritos, busca/filtros,
 leitor página/webtoon/RTL, zoom guiado, perfil/estatísticas), mas **100% no
-aparelho**: você importa CBZ/ZIP/PDF pelo seletor de arquivos e as HQs, capas
+aparelho**: você importa CBZ/CBR/CB7/ZIP/RAR/7Z/PDF pelo seletor de arquivos e as HQs, capas
 e progresso ficam guardados no navegador do iPhone (IndexedDB). Nenhum arquivo
 é enviado a servidor algum — a página pública abre vazia para qualquer pessoa;
 a sua biblioteca existe só no seu aparelho.
@@ -40,8 +40,12 @@ Limites honestos desta versão:
 - O **iOS pode apagar os dados** de apps web se o aparelho ficar sem espaço ou
   muito tempo sem uso. O app pede armazenamento persistente e mostra o uso na
   aba Perfil, mas backup periódico é a garantia real.
-- Formatos: **CBZ, ZIP e PDF** (PDF é renderizado no aparelho na importação).
-  CBR/CB7 continuam fora (licença/binário das bibliotecas gratuitas).
+- Formatos: **CBZ, CBR, CB7, ZIP, RAR, 7Z e PDF** (PDF é renderizado no
+  aparelho na importação). CBR/CB7 são abertos no próprio aparelho com
+  libarchive em WebAssembly (MIT/BSD, sem código UnRAR — ver
+  `docs/licencas-terceiros.md`); o leitor (~1,4 MB) só baixa na primeira
+  importação CBR/CB7 e depois funciona offline. Arquivo com senha não é
+  suportado: remova a senha e importe de novo.
 - Arquivo corrompido aparece com o erro, sem travar os demais; repetido é
   detectado por hash e não duplica.
 
@@ -111,11 +115,10 @@ Segredos só via `.env`/ambiente — nunca no código. O `.env` está no
 
 ## Como funciona
 
-- **Formatos:** CBZ, ZIP e PDF. Páginas são lidas de dentro do arquivo, sem
-  descompactar a edição no disco; PDF é renderizado por página. **CBR/CB7
-  ainda não** — as bibliotecas gratuitas disponíveis trazem binário nativo ou
-  licença restritiva (UnRAR); fica no roteiro em vez de fingir suporte.
-  Converter para CBZ resolve na hora.
+- **Formatos (versão servidor/Docker):** CBZ, ZIP e PDF. Páginas são lidas de
+  dentro do arquivo, sem descompactar a edição no disco; PDF é renderizado
+  por página. **CBR/CB7 na versão servidor ainda não** — por enquanto eles
+  funcionam na versão web (acima); no notebook, converter para CBZ resolve.
 - **Arcos e metadados:** `ComicInfo.xml` completo é aproveitado — série,
   número, ano, editora, resumo, personagens, roteiro/arte, gênero e
   `StoryArc`, que vira um arco navegável na ordem das edições. Nada é
@@ -160,8 +163,9 @@ Os testes geram HQs sintéticas e cobrem scan/agrupamento, capa/página,
 upload em blocos com dedupe, progresso entre sessões, bloqueio sem login,
 migração de um banco no formato da Fase 1, arco/personagens via ComicInfo,
 filtros, próxima edição, preferências por série (webtoon/RTL), listas com
-reordenação, favoritos, home, estatísticas/missões e a regra de sincronização
-offline.
+reordenação, favoritos, home, estatísticas/missões, a regra de sincronização
+offline e a importação local de CBR/CB7 (fixtures sintéticas RAR/7z com
+ComicInfo, dedupe e arquivo corrompido).
 
 ## Estrutura
 

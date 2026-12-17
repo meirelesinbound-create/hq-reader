@@ -51,7 +51,40 @@ describe("camada local (IndexedDB)", () => {
     expect(corrupt.error).toBeTruthy();
     const books = await get("/api/books?q=Quebrado");
     expect(books[0].status).toBe("error");
-    await expect(importLocalFile(new File(["x"], "algo.cbr"))).rejects.toThrow(/CBZ, ZIP ou PDF/);
+    await expect(importLocalFile(new File(["x"], "algo.xyz"))).rejects.toThrow(/CBZ, CBR, CB7/);
+  });
+
+  /* Fixtures sintéticas geradas para este teste (páginas JPEG mínimas +
+     ComicInfo.xml + entrada ../evil.jpg e lixo __MACOSX):
+     - CBR: RAR4 "stored" montado à mão (criar RAR é proprietário);
+     - CB7: 7z gerado com 7za (7-Zip). */
+  const CBR_B64 = "UmFyIRoHAM+QcwAADQAAAAAAAAAtTXQAgCoACgAAAAoAAAACR+zyQAAAAAAdMAoAAAAAAHBhZ2UwMS5qcGf/2P/gAQIDBP/Z/Td0AIAqAAoAAAAKAAAAAkfs8kAAAAAAHTAKAAAAAABwYWdlMDIuanBn/9j/4AECAwT/2U0edACAKgAKAAAACgAAAAJH7PJAAAAAAB0wCgAAAAAAcGFnZTAzLmpwZ//Y/+ABAgME/9mu3nQAgC0AkQAAAJEAAAACB8uVtAAAAAAdMA0AAAAAAENvbWljSW5mby54bWw8Q29taWNJbmZvPjxTZXJpZXM+SG9tZW0tQXJhbmhhPC9TZXJpZXM+PE51bWJlcj43PC9OdW1iZXI+PFllYXI+MjAyMzwvWWVhcj48UHVibGlzaGVyPk1hcnZlbDwvUHVibGlzaGVyPjxTdG9yeUFyYz5BcmNvIENCUjwvU3RvcnlBcmM+PC9Db21pY0luZm8+0+h0AIA0AAoAAAAKAAAAAkfs8kAAAAAAHTAUAAAAAABwYXN0YS8uLi8uLi9ldmlsLmpwZ//Y/+ABAgME/9nCCnQAgDUACgAAAAoAAAACR+zyQAAAAAAdMBUAAAAAAF9fTUFDT1NYLy5fcGFnZTAxLmpwZ//Y/+ABAgME/9kEsHsAAAcA";
+  const CB7_B64 = "N3q8ryccAARniiOOEAEAAAAAAAAjAAAAAAAAAP2WrhngALgAeV0AHhDJ5tNy/07OoaACEwz59lAM7kyuy69f4QNOCALBO3pJMgmehgE44RNcqGnn0Bzy8LjdG2Sz4ELI62G/kdtHEhsloSEEvQSrXBnxYAlqekCJzgZ3CGh1VW/oNa2c2wv4hh8NdJVrMmmckVH8rFa4QDztU7akn9l0AAAAAIEzB64P1S+tHVZsKR9IHZq1t2KjYd2nEhzkKYR/rk0GJfNLJ+BgSxc4j2/oJfzyEiAO540kMRs2+uiWtO6xAEvwWhjwzihbwWsbEY1xTNtdqrSUe1iPgYSvzmgWSJSaoqVqA0lzAZL8skQFfLiZNvLypiCWrNst0ErZvF4oXpxOYvtbJhQE4ykyj2FgABcGgIEBCYCPAAcLAQABIwMBAQVdABAAAAyBEgoBV6h4hAAA";
+  const b64File = (b64: string, name: string) =>
+    new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer as ArrayBuffer], name);
+
+  it("importa CBR (RAR) com ComicInfo, arco, capa e ignora ../ e lixo", async () => {
+    const r = await importLocalFile(b64File(CBR_B64, "Homem-Aranha 007.cbr"));
+    expect(r.duplicate).toBe(false); expect(r.error).toBeUndefined();
+    const book = await get(`/api/books/${r.bookId}`);
+    expect(book).toMatchObject({ seriesName: "Homem-Aranha", number: 7, year: 2023,
+      publisher: "Marvel", storyArc: "Arco CBR", format: "cbr", pageCount: 3, status: "ready" });
+    const home = await get("/api/home");
+    expect(home.arcs.map((a: any) => a.name)).toContain("Arco CBR");
+    const again = await importLocalFile(b64File(CBR_B64, "Homem-Aranha 007.cbr"));
+    expect(again.duplicate).toBe(true); expect(again.bookId).toBe(r.bookId);
+  });
+
+  it("importa CB7 (7z) com ComicInfo e arco; CBR corrompido vira erro claro", async () => {
+    const r = await importLocalFile(b64File(CB7_B64, "Homem-Aranha 008.cb7"));
+    expect(r.error).toBeUndefined();
+    const book = await get(`/api/books/${r.bookId}`);
+    expect(book).toMatchObject({ seriesName: "Homem-Aranha", storyArc: "Arco CB7",
+      format: "cb7", pageCount: 3, status: "ready" });
+    const corrupt = await importLocalFile(new File(["isto não é um rar"], "Quebrado #2.cbr"));
+    expect(corrupt.error).toBeTruthy();
+    const books = await get("/api/books?q=Quebrado");
+    expect(books.some((b: any) => b.status === "error" && b.format === "cbr")).toBe(true);
   });
 
   it("progresso, favoritos, listas, ordem e estatísticas", async () => {
