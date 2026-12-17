@@ -531,10 +531,16 @@ export async function exportBackup(): Promise<Blob> {
   return new Blob([zipped.buffer as ArrayBuffer], { type: "application/zip" });
 }
 export async function importBackup(file: File): Promise<{ books: number }> {
-  const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  let files: Record<string, Uint8Array>;
+  try { files = unzipSync(new Uint8Array(await file.arrayBuffer())); }
+  catch { throw new Error("arquivo de backup inválido (esperado o .zip exportado pelo HQ Reader)"); }
   if (!files["backup.json"]) throw new Error("arquivo de backup inválido (sem backup.json)");
-  const data = JSON.parse(strFromU8(files["backup.json"]));
+  let data: any;
+  try { data = JSON.parse(strFromU8(files["backup.json"])); }
+  catch { throw new Error("arquivo de backup inválido (backup.json ilegível)"); }
   if (data.version !== 1) throw new Error("versão de backup não suportada");
+  for (const k of ["books", "series", "collections", "lists", "days"])
+    if (!Array.isArray(data[k])) throw new Error("arquivo de backup inválido (estrutura inesperada)");
   await tx(["books", "series", "collections", "lists", "pages", "days", "meta"], "readwrite", async (st) => {
     for (const name of ["books", "series", "collections", "lists", "pages", "days"] as const) st[name].clear();
     for (const b of data.books) st.books.put(b);

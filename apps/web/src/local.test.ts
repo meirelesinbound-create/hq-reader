@@ -119,5 +119,8 @@ describe("camada local (IndexedDB)", () => {
     const restored = await importBackup(new File([await blob.arrayBuffer()], "backup.zip"));
     expect(restored.books).toBe(before.length);
     expect((await get("/api/books")).some((b: any) => b.id === victim.id)).toBe(true);
+    // seletor sem filtro no iOS: arquivo que não é backup dá erro claro e não apaga nada
+    await expect(importBackup(new File(["não é zip"], "foto.jpg"))).rejects.toThrow(/backup inválido/);
+    expect((await get("/api/books")).length).toBe(before.length);
   });
 });

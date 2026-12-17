@@ -32,6 +32,12 @@ a sua biblioteca existe só no seu aparelho.
 **Instalar no iPhone:** abra o link no Safari → Compartilhar →
 **Adicionar à Tela de Início**. Depois disso abre como app e funciona offline.
 
+> O seletor de arquivos da versão web **não filtra por extensão**: no
+> Safari/iOS, filtrar por `.cbr`/`.cb7` faz o sistema esconder os arquivos
+> baixados. Todos os arquivos aparecem (inclusive na pasta Downloads) e o
+> formato é validado depois da seleção — arquivo não suportado gera erro
+> claro sem travar os demais do lote.
+
 Limites honestos desta versão:
 
 - **Não sincroniza** com a versão notebook/Docker — são bibliotecas separadas.

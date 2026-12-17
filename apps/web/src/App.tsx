@@ -147,7 +147,10 @@ async function handleFiles(files: FileList | null, notify: (m: string) => void) 
 function UploadButtons({ notify, refresh }: { notify: (m: string) => void; refresh: () => void }) {
   return <div className="actions">
     <label className="btn primary">{IS_LOCAL ? "＋ Importar HQs" : "＋ Enviar HQs"}
-      <input type="file" multiple accept={IS_LOCAL ? ".cbz,.cbr,.cb7,.zip,.rar,.7z,.pdf" : ".cbz,.zip,.pdf"} hidden
+      {/* Sem accept no modo local: no Safari/iOS, extensões sem UTType
+          conhecido (.cbr/.cb7) fazem o seletor esconder os arquivos.
+          O formato é validado depois da seleção, arquivo a arquivo. */}
+      <input type="file" multiple accept={IS_LOCAL ? undefined : ".cbz,.zip,.pdf"} hidden
         onChange={async (e) => { await handleFiles(e.target.files, notify); refresh(); e.target.value = ""; }} /></label>
     {!IS_LOCAL && <button className="btn" onClick={async () => { const r = await post("/api/scan"); notify(`Varredura: ${r.added} novo(s), ${r.skipped} já conhecido(s).`); refresh(); }}>Varrer pasta</button>}
   </div>;
@@ -501,7 +504,9 @@ function Profile(p: Shared) {
           p.notify("Backup exportado.");
         }}>Exportar backup</button>
         <label className="btn">Importar backup
-          <input type="file" accept=".zip" hidden onChange={async (e) => {
+          {/* Sem accept pelo mesmo motivo do importar HQs (iOS esconde
+              arquivos); o conteúdo do backup é validado em importBackup. */}
+          <input type="file" hidden onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
             try { const r = await importBackup(f); p.notify(`Backup importado: ${r.books} edição(ões).`); p.refresh(); }
             catch (err: any) { p.notify(`Erro no backup: ${err.message}`); }
