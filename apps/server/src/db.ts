@@ -37,6 +37,7 @@ export function openDb(cfg: Config): DB {
     state TEXT NOT NULL DEFAULT 'unread', updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, book_id));
   CREATE VIRTUAL TABLE IF NOT EXISTS books_fts USING fts5(title, series, publisher);
   `);
+  migrate(db);
   return db;
 }
 export function getOrCreateSeries(db: DB, name: string): number {
@@ -44,4 +45,46 @@ export function getOrCreateSeries(db: DB, name: string): number {
   const row = db.prepare("SELECT id FROM series WHERE name_key=?").get(key) as { id: number } | undefined;
   if (row) return row.id;
   return Number(db.prepare("INSERT INTO series(name,name_key) VALUES(?,?)").run(name, key).lastInsertRowid);
+}
+
+/** Migração Fase 2: idempotente e compatível com bancos criados na Fase 1. */
+function migrate(db: DB) {
+  const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((r) => r.name);
+  const add = (t: string, col: string, ddl: string) => { if (!cols(t).includes(col)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${ddl}`); };
+  // metadados ComicInfo adicionais (preenchidos só quando o arquivo traz)
+  for (const c of ["characters", "genre", "story_arc", "writer", "penciller"]) add("books", c, `${c} TEXT`);
+  // progresso: estatísticas e sincronização offline (last-write-wins por relógio do cliente)
+  add("reading_progress", "pages_read_total", "pages_read_total INTEGER NOT NULL DEFAULT 0");
+  add("reading_progress", "completed_at", "completed_at TEXT");
+  add("reading_progress", "client_updated_at", "client_updated_at TEXT");
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS collections(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'arc' CHECK(kind IN ('arc','collection')), description TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(kind, name_key));
+  CREATE TABLE IF NOT EXISTS collection_books(collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE, position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(collection_id, book_id));
+  CREATE TABLE IF NOT EXISTS reading_lists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS reading_list_books(list_id INTEGER NOT NULL REFERENCES reading_lists(id) ON DELETE CASCADE,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE, position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(list_id, book_id));
+  CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER NOT NULL, book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, book_id));
+  CREATE TABLE IF NOT EXISTS series_preferences(user_id INTEGER NOT NULL, series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL DEFAULT 'page' CHECK(mode IN ('page','webtoon')),
+    direction TEXT NOT NULL DEFAULT 'ltr' CHECK(direction IN ('ltr','rtl')),
+    PRIMARY KEY(user_id, series_id));
+  CREATE TABLE IF NOT EXISTS reading_days(user_id INTEGER NOT NULL, day TEXT NOT NULL, pages INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(user_id, day));
+  CREATE INDEX IF NOT EXISTS idx_collection_books_book ON collection_books(book_id);
+  CREATE INDEX IF NOT EXISTS idx_list_books_book ON reading_list_books(book_id);
+  `);
+}
+export const nameKey = (name: string) => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+export function getOrCreateCollection(db: DB, name: string, kind: "arc" | "collection" = "arc"): number {
+  const key = nameKey(name);
+  const row = db.prepare("SELECT id FROM collections WHERE kind=? AND name_key=?").get(kind, key) as { id: number } | undefined;
+  if (row) return row.id;
+  return Number(db.prepare("INSERT INTO collections(name,name_key,kind) VALUES(?,?,?)").run(name.trim(), key, kind).lastInsertRowid);
 }

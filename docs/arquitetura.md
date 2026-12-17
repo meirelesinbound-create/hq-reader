@@ -93,3 +93,27 @@ hq-reader/
 3. Dispositivos além do iPhone (tablet? Android? notebook Windows/Mac/Linux)?
 4. Acesso fora de casa é requisito desde o MVP ou só rede local no começo?
 5. Manter o repositório público ou tornar privado?
+
+
+## Fase 2 — experiência de biblioteca (implementada)
+
+- **Modelo novo (migração idempotente sobre o banco da Fase 1):**
+  `collections`/`collection_books` (arcos e coleções ordenáveis),
+  `reading_lists`/`reading_list_books`, `favorites`, `series_preferences`
+  (modo página/webtoon + direção LTR/RTL por série), `reading_days`
+  (páginas por dia p/ estatísticas e missões) e colunas de metadados
+  ComicInfo em `books` (personagens, gênero, arco, roteiro, arte) +
+  `pages_read_total`/`completed_at`/`client_updated_at` em
+  `reading_progress`.
+- **StoryArc do ComicInfo** cria/vincula o arco automaticamente na
+  importação.
+- **Offline:** manifesto `GET /api/books/:id/offline`; o PWA guarda capa e
+  páginas no Cache API (`hq-offline-v1`), o service worker serve essas URLs
+  sem rede e o progresso offline entra numa fila local sincronizada ao
+  reconectar, com last-write-wins por `clientUpdatedAt` no servidor.
+- **Zoom guiado:** detecção local de calhas (linhas/colunas quase uniformes)
+  no canvas para segmentar quadros; fallback grade 2×3. Sem OCR nem promessa
+  de detecção perfeita de balões.
+- **Pendente, honesto:** CBR/CB7 (bibliotecas gratuitas com binário nativo ou
+  licença UnRAR restritiva), página dupla, edição manual de metadados,
+  perfis múltiplos e visão guiada por balão com OCR.

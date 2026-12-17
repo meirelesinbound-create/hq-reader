@@ -5,7 +5,7 @@ import yauzl from "yauzl";
 import sharp from "sharp";
 import { XMLParser } from "fast-xml-parser";
 import { IMAGE_EXT, isJunkEntry, naturalCompare, parseFileName } from "@hq/shared";
-import { getOrCreateSeries, type Config, type DB } from "./db.js";
+import { getOrCreateCollection, getOrCreateSeries, type Config, type DB } from "./db.js";
 
 const MAX_PAGES = 2000;
 const MAX_ENTRY_BYTES = 120 * 1024 * 1024; // proteção contra zip bomb
@@ -71,12 +71,16 @@ export async function renderPage(cfg: Config, book: { id: number; path: string; 
   fs.writeFileSync(cacheFile, out);
   return out;
 }
-interface ComicInfo { series?: string; number?: number; volume?: number; year?: number; title?: string; publisher?: string; summary?: string; }
+interface ComicInfo { series?: string; number?: number; volume?: number; year?: number; title?: string; publisher?: string; summary?: string;
+  characters?: string; genre?: string; storyArc?: string; writer?: string; penciller?: string; }
 function parseComicInfo(xml: string): ComicInfo {
   try {
     const doc = new XMLParser().parse(xml)?.ComicInfo ?? {};
     const num = (v: unknown) => (v == null || v === "" ? undefined : Number(v));
-    return { series: doc.Series, number: num(doc.Number), volume: num(doc.Volume), year: num(doc.Year), title: doc.Title, publisher: doc.Publisher, summary: doc.Summary };
+    const str = (v: unknown) => (v == null || v === "" ? undefined : String(v));
+    return { series: str(doc.Series), number: num(doc.Number), volume: num(doc.Volume), year: num(doc.Year), title: str(doc.Title),
+      publisher: str(doc.Publisher), summary: str(doc.Summary), characters: str(doc.Characters), genre: str(doc.Genre),
+      storyArc: str(doc.StoryArc), writer: str(doc.Writer), penciller: str(doc.Penciller) };
   } catch { return {}; }
 }
 export async function processBook(db: DB, cfg: Config, bookId: number): Promise<void> {
@@ -109,8 +113,15 @@ export async function processBook(db: DB, cfg: Config, bookId: number): Promise<
     fs.writeFileSync(path.join(cfg.dataDir, "cache", "covers", `${bookId}.webp`), cover);
     const small = await sharp(cover).resize({ width: 200 }).webp({ quality: 75 }).toBuffer();
     fs.writeFileSync(path.join(cfg.dataDir, "cache", "covers", `${bookId}-small.webp`), small);
-    db.prepare(`UPDATE books SET series_id=?, title=?, number=?, volume=?, year=?, publisher=?, summary=?, page_count=?, status='ready', error=NULL WHERE id=?`)
-      .run(seriesId, title, info.number ?? parsed.number, info.volume ?? parsed.volume, info.year ?? parsed.year, info.publisher ?? null, info.summary ?? null, entries.length, bookId);
+    db.prepare(`UPDATE books SET series_id=?, title=?, number=?, volume=?, year=?, publisher=?, summary=?, characters=?, genre=?, story_arc=?, writer=?, penciller=?, page_count=?, status='ready', error=NULL WHERE id=?`)
+      .run(seriesId, title, info.number ?? parsed.number, info.volume ?? parsed.volume, info.year ?? parsed.year, info.publisher ?? null, info.summary ?? null,
+        info.characters ?? null, info.genre ?? null, info.storyArc ?? null, info.writer ?? null, info.penciller ?? null, entries.length, bookId);
+    // StoryArc do ComicInfo vira arco navegável, na ordem das edições
+    if (info.storyArc) {
+      const arcId = getOrCreateCollection(db, info.storyArc, "arc");
+      const pos = (db.prepare("SELECT COALESCE(MAX(position),-1)+1 AS p FROM collection_books WHERE collection_id=?").get(arcId) as any).p;
+      db.prepare("INSERT OR IGNORE INTO collection_books(collection_id,book_id,position) VALUES(?,?,?)").run(arcId, bookId, pos);
+    }
     db.prepare("DELETE FROM books_fts WHERE rowid=?").run(bookId);
     db.prepare("INSERT INTO books_fts(rowid,title,series,publisher) VALUES(?,?,?,?)").run(bookId, title, seriesName, info.publisher ?? "");
   } catch (err) {

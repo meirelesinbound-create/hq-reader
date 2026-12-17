@@ -4,12 +4,19 @@ Biblioteca e leitor de HQs/quadrinhos/mangás **pessoal e self-hosted**, no esp�
 de Komga/Kavita/Panels: você sobe seus arquivos, eles são organizados por série
 automaticamente e você lê no celular, tablet ou notebook retomando de onde parou.
 
-> **Fase 1 (MVP)** — autenticação de usuário único, upload retomável de
-> CBZ/ZIP/PDF, varredura de pasta, agrupamento por série (ComicInfo.xml ou nome
-> do arquivo), grade com capas, leitor de página única com toque/deslizar/zoom/
-> teclado, progresso sincronizado entre dispositivos e PWA instalável.
-> CBR/CB7, página dupla, modo mangá, rolagem vertical, coleções e offline
-> chegam na Fase 2.
+> **Fase 2 — experiência de biblioteca** (sobre a Fase 1): navegação inferior
+> mobile-first (Início, Biblioteca, Buscar, Listas, Perfil), home com
+> prateleiras (continuar lendo, destaques, arcos, recentes, favoritos),
+> arcos/coleções e listas de leitura com ordem editável, favoritos, busca com
+> filtros (status, ano, ordenação; título/série/personagem/editora/arco),
+> leitor em modo página ou rolagem (webtoon), direção mangá (RTL) e modo
+> salvos por série, zoom guiado por região/quadro ao tocar, próxima edição,
+> download de edições para ler offline com sincronização de progresso ao
+> voltar a rede, e perfil com estatísticas e missões pessoais.
+> A Fase 1 segue valendo: autenticação de usuário único, upload retomável de
+> CBZ/ZIP/PDF, varredura de pasta, agrupamento por série (ComicInfo.xml ou
+> nome do arquivo) e PWA instalável. Banco da Fase 1 é migrado
+> automaticamente, sem perder dados.
 
 ## Rodar no notebook (Docker) — recomendado
 
@@ -74,8 +81,26 @@ Segredos só via `.env`/ambiente — nunca no código. O `.env` está no
 
 ## Como funciona
 
-- **Formatos (Fase 1):** CBZ, ZIP e PDF. Páginas são lidas de dentro do
-  arquivo, sem descompactar a edição no disco; PDF é renderizado por página.
+- **Formatos:** CBZ, ZIP e PDF. Páginas são lidas de dentro do arquivo, sem
+  descompactar a edição no disco; PDF é renderizado por página. **CBR/CB7
+  ainda não** — as bibliotecas gratuitas disponíveis trazem binário nativo ou
+  licença restritiva (UnRAR); fica no roteiro em vez de fingir suporte.
+  Converter para CBZ resolve na hora.
+- **Arcos e metadados:** `ComicInfo.xml` completo é aproveitado — série,
+  número, ano, editora, resumo, personagens, roteiro/arte, gênero e
+  `StoryArc`, que vira um arco navegável na ordem das edições. Nada é
+  inventado: sem ComicInfo, vale o nome do arquivo.
+- **Leitor:** página ou rolagem vertical; RTL para mangá; preferências
+  guardadas por série. O **zoom guiado** detecta calhas entre quadros na
+  própria página (processamento local) e amplia região a região ao tocar;
+  toque duplo amplia a região tocada. É uma heurística — em páginas sem
+  calhas claras ela usa uma grade —, não detecção perfeita de balões.
+- **Offline:** baixe uma edição no aparelho (Cache API do PWA) e leia sem
+  rede; o progresso feito offline sincroniza quando a conexão volta
+  (escrita mais antiga nunca sobrescreve a mais nova). Downloads são
+  gerenciados na aba Perfil.
+- **Perfil:** páginas/edições lidas, sequência de dias, últimos 7 dias e
+  missões pessoais — sem comunidade nem ranking, é só seu.
 - **Organização:** `ComicInfo.xml` tem prioridade; senão, o nome do arquivo é
   interpretado (`Batman (2016) #050.cbz`, `One Piece v01.cbz`,
   `Saga - Chapter 12.cbz`). Capas e páginas são servidas em WEBP
@@ -101,9 +126,12 @@ npm test          # unitários (parsing/ordenação) + integração ponta a pont
 npm run typecheck
 ```
 
-Os testes geram HQs sintéticas (3 séries + PDF + arquivo corrompido) e cobrem
-scan/agrupamento, capa/página, upload em blocos com dedupe, progresso entre
-sessões e bloqueio sem login.
+Os testes geram HQs sintéticas e cobrem scan/agrupamento, capa/página,
+upload em blocos com dedupe, progresso entre sessões, bloqueio sem login,
+migração de um banco no formato da Fase 1, arco/personagens via ComicInfo,
+filtros, próxima edição, preferências por série (webtoon/RTL), listas com
+reordenação, favoritos, home, estatísticas/missões e a regra de sincronização
+offline.
 
 ## Estrutura
 
