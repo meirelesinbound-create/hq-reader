@@ -2,9 +2,9 @@
 // App shell em cache para abrir offline; na versão servidor, edições baixadas
 // ficam em "hq-offline-v1" (Cache API) e são servidas mesmo sem rede.
 // Na versão web, as HQs ficam no IndexedDB — o SW só guarda o app.
-const SHELL = "hq-reader-shell-v4";
+const SHELL = "hq-reader-shell-v5";
 const OFFLINE = "hq-offline-v1";
-const PRECACHE = ["assets/index-DhG76vUB.js","assets/index-Xzvf4EPx.css","assets/pdf-AVAxhmeW.js","assets/pdf.worker.min-CIqJB0yW.mjs","assets/pdf.worker.min-DGjEdpK_.js"];
+const PRECACHE = ["assets/index-CzOOdGJY.js","assets/index-Xzvf4EPx.css","assets/pdf-AVAxhmeW.js","assets/pdf.worker.min-CIqJB0yW.mjs","assets/pdf.worker.min-DGjEdpK_.js"];
 const scope = new URL(self.registration.scope);
 const rel = (p) => new URL(p, scope).toString();
 self.addEventListener("install", (e) => {
