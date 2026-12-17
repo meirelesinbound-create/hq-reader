@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BookDTO, CollectionDTO, ListDTO, ProfileStats, ReaderDirection, ReaderMode, SeriesDTO } from "@hq/shared";
 import { IS_LOCAL, exportBackup, importBackup, importLocalFile, localApi, localImageUrl, localPageUrls, requestPersist, storageInfo } from "./local";
+import { detectBalloons } from "./balloons";
 
 const api = async (url: string, init?: RequestInit) => {
   if (IS_LOCAL) return localApi(url, init);
@@ -545,10 +546,10 @@ function Auth({ needsSetup, onDone }: { needsSetup: boolean; onDone: () => void 
   </form></main>;
 }
 
-/* ---------- zoom guiado: regiões por faixas/quadros detectados na página ----------
-   Heurística local e honesta: procura calhas (linhas/colunas quase uniformes e
-   claras/escuras) para separar quadros; sem calhas claras, usa grade 2×3.
-   Não é detecção perfeita de balões — é zoom inteligente por região. */
+/* ---------- zoom guiado: balões detectados, com quadros como fallback ----------
+   Balões/legendas claros são detectados localmente em balloons.ts. Quando
+   nenhum é encontrado, procura calhas entre quadros; sem calhas claras, usa
+   grade 2×3. É heurística local, sem enviar a página a servidor algum. */
 interface Region { x: number; y: number; w: number; h: number; }
 function fallbackRegions(rtl: boolean): Region[] {
   const out: Region[] = [];
@@ -595,7 +596,8 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
   const [showUi, setShowUi] = useState(true);
   const [zoom, setZoom] = useState(1); const [pan, setPan] = useState({ x: 0, y: 0 });
   const [guided, setGuided] = useState(false);
-  const [regions, setRegions] = useState<Region[]>([]);
+  const [guidedBoxes, setGuidedBoxes] = useState<Region[]>([]);
+  const [guidedKind, setGuidedKind] = useState<"balloon" | "region" | null>(null);
   const [regionIdx, setRegionIdx] = useState(-1);
   const [nextBook, setNextBook] = useState<BookDTO | null>(null);
   const [downloaded, setDownloaded] = useState(!!loadDownloads()[book.id]);
@@ -603,6 +605,8 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
   const imgRef = useRef<HTMLImageElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTap = useRef(0); const pinch = useRef(0); const saveTimer = useRef<any>(null);
+  const balloonCache = useRef(new Map<string, Region[]>());
+  const regionCache = useRef(new Map<string, Region[]>());
   const rtl = direction === "rtl";
   const [pageUrls, setPageUrls] = useState<string[]>([]);
   useEffect(() => {
@@ -624,27 +628,78 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
     saveTimer.current = setTimeout(() => saveProgress(book.id, p), 350);
   }, [book.id]);
   const applyRegion = useCallback((r: Region | null) => {
-    const wrap = wrapRef.current; if (!r || !wrap) { setZoom(1); setPan({ x: 0, y: 0 }); return; }
-    const s = Math.min(3.2, Math.min(1 / Math.max(r.w, 0.2), 1 / Math.max(r.h, 0.15)) * 0.96);
+    const wrap = wrapRef.current, img = imgRef.current;
+    if (!r || !wrap || !img) { setZoom(1); setPan({ x: 0, y: 0 }); return; }
+    const imgW = img.clientWidth || wrap.clientWidth;
+    const imgH = img.clientHeight || wrap.clientHeight;
+    const fit = Math.min(wrap.clientWidth / Math.max(1, imgW * r.w), wrap.clientHeight / Math.max(1, imgH * r.h));
+    const s = Math.max(1.12, Math.min(5, fit * 0.96));
     setZoom(s);
-    setPan({ x: -s * (r.x + r.w / 2 - 0.5) * wrap.clientWidth, y: -s * (r.y + r.h / 2 - 0.5) * wrap.clientHeight });
+    // A imagem fica centrada no wrap e a origem da transformação é o centro
+    // dela; desloca o centro do balão/quadro para o centro da tela.
+    setPan({
+      x: -s * (r.x + r.w / 2 - 0.5) * imgW,
+      y: -s * (r.y + r.h / 2 - 0.5) * imgH,
+    });
   }, []);
   const go = useCallback((p: number) => {
     const next = Math.max(0, Math.min(book.pageCount - 1, p));
-    setPage(next); setRegionIdx(-1); setZoom(1); setPan({ x: 0, y: 0 }); save(next);
+    setPage(next); setRegionIdx(-1); setGuidedBoxes([]); setGuidedKind(null);
+    setZoom(1); setPan({ x: 0, y: 0 }); save(next);
   }, [book.pageCount, save]);
+  const getBalloons = useCallback(async () => {
+    const key = `${book.id}:${page}:${rtl ? "rtl" : "ltr"}`;
+    const cached = balloonCache.current.get(key);
+    if (cached) return cached;
+    const img = imgRef.current;
+    if (!img) return [];
+    try { await img.decode(); } catch { return []; }
+    if (!img.naturalWidth) return []; // não cacheia falha de carregamento
+    const boxes = await detectBalloons(img, rtl);
+    balloonCache.current.set(key, boxes);
+    return boxes;
+  }, [book.id, page, rtl]);
+  const getPanelRegions = useCallback(async () => {
+    const key = `${book.id}:${page}:${rtl ? "rtl" : "ltr"}`;
+    const cached = regionCache.current.get(key);
+    if (cached) return cached;
+    const img = imgRef.current;
+    if (!img) return fallbackRegions(rtl);
+    try { await img.decode(); } catch { return fallbackRegions(rtl); }
+    if (!img.naturalWidth) return fallbackRegions(rtl);
+    const boxes = await detectRegions(img, rtl);
+    regionCache.current.set(key, boxes);
+    return boxes;
+  }, [book.id, page, rtl]);
+  const getGuidedTargets = useCallback(async () => {
+    const balloons = await getBalloons();
+    if (balloons.length) return { boxes: balloons, kind: "balloon" as const };
+    return { boxes: await getPanelRegions(), kind: "region" as const };
+  }, [getBalloons, getPanelRegions]);
   const advance = useCallback(async (dir: 1 | -1) => {
     if (guided && mode === "page") {
-      const regs = regions.length ? regions : await detectRegions(imgRef.current!, rtl);
-      if (!regions.length) setRegions(regs);
+      const targets = guidedBoxes.length
+        ? { boxes: guidedBoxes, kind: guidedKind ?? "region" as const }
+        : await getGuidedTargets();
+      if (!guidedBoxes.length) { setGuidedBoxes(targets.boxes); setGuidedKind(targets.kind); }
       const nextIdx = regionIdx + dir;
-      if (nextIdx >= 0 && nextIdx < regs.length) { setRegionIdx(nextIdx); applyRegion(regs[nextIdx]); return; }
-      if (nextIdx >= regs.length && page < book.pageCount - 1) { go(page + 1); return; }
+      if (nextIdx >= 0 && nextIdx < targets.boxes.length) {
+        setRegionIdx(nextIdx); applyRegion(targets.boxes[nextIdx]); return;
+      }
+      if (nextIdx >= targets.boxes.length && page < book.pageCount - 1) { go(page + 1); return; }
       if (nextIdx < 0 && page > 0) { go(page - 1); return; }
     }
     go(page + dir);
-  }, [guided, mode, regions, regionIdx, page, book.pageCount, go, applyRegion, rtl]);
-  useEffect(() => { setRegions([]); setRegionIdx(-1); }, [page, direction]);
+  }, [guided, mode, guidedBoxes, guidedKind, getGuidedTargets, regionIdx, page, book.pageCount, go, applyRegion]);
+  useEffect(() => { setGuidedBoxes([]); setGuidedKind(null); setRegionIdx(-1); }, [page, direction]);
+  useEffect(() => {
+    if (!guided || mode !== "page") return;
+    let cancelled = false;
+    getGuidedTargets().then((targets) => {
+      if (!cancelled) { setGuidedBoxes(targets.boxes); setGuidedKind(targets.kind); }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [guided, mode, getGuidedTargets]);
   useEffect(() => { [1, 2, 3].forEach((d) => { const u = pageUrl(page + d); if (u) new Image().src = u; }); }, [page, pageUrls]); // eslint-disable-line
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -671,16 +726,25 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
     if (zoom === 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) return advance((dx < 0) !== rtl ? 1 : -1);
     if (Math.abs(dx) > 12 || Math.abs(dy) > 12) return;
     const now = Date.now();
-    if (now - lastTap.current < 300) { // toque duplo: zoom inteligente na região tocada
+    if (now - lastTap.current < 300) { // toque duplo: balão tocado, senão quadro/região
       lastTap.current = 0;
       if (zoom > 1) { setZoom(1); setPan({ x: 0, y: 0 }); setRegionIdx(-1); }
       else if (imgRef.current) {
         const rect = imgRef.current.getBoundingClientRect();
         const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
-        const regs = regions.length ? regions : await detectRegions(imgRef.current, rtl);
-        if (!regions.length) setRegions(regs);
-        const idx = Math.max(0, regs.findIndex((r) => fx >= r.x && fx <= r.x + r.w && fy >= r.y && fy <= r.y + r.h));
-        setRegionIdx(idx); applyRegion(regs[idx]);
+        const balloons = await getBalloons();
+        const balloonIdx = balloons.findIndex((r) =>
+          fx >= r.x - 0.015 && fx <= r.x + r.w + 0.015 &&
+          fy >= r.y - 0.012 && fy <= r.y + r.h + 0.012);
+        if (balloonIdx >= 0) {
+          setGuidedBoxes(balloons); setGuidedKind("balloon");
+          setRegionIdx(balloonIdx); applyRegion(balloons[balloonIdx]);
+        } else {
+          const regs = await getPanelRegions();
+          const idx = Math.max(0, regs.findIndex((r) => fx >= r.x && fx <= r.x + r.w && fy >= r.y && fy <= r.y + r.h));
+          setGuidedBoxes(regs); setGuidedKind("region");
+          setRegionIdx(idx); applyRegion(regs[idx]);
+        }
       }
       return;
     }
@@ -706,7 +770,23 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
       <button className={rtl ? "tool active" : "tool"} aria-pressed={rtl}
         onClick={() => { const d = rtl ? "ltr" : "rtl"; setDirection(d); persistPrefs(mode, d); }}>Mangá RTL</button>
       <button className={guided ? "tool active" : "tool"} aria-pressed={guided}
-        onClick={() => { setGuided(!guided); setRegionIdx(-1); if (guided) applyRegion(null); }}>Zoom guiado</button>
+        title="Percorre balões de fala detectados; sem balões, percorre quadros. Toque duplo num balão amplia só ele."
+        onClick={async () => {
+          const next = !guided;
+          setGuided(next); setRegionIdx(-1);
+          if (!next) applyRegion(null);
+          else {
+            const targets = await getGuidedTargets();
+            setGuidedBoxes(targets.boxes); setGuidedKind(targets.kind);
+          }
+        }}>Zoom guiado</button>
+      {guided && <span className="tool" aria-live="polite">
+        {guidedKind === "balloon"
+          ? `Balão ${Math.max(0, regionIdx + 1)}/${guidedBoxes.length} · toque p/ avançar`
+          : guidedKind === "region"
+            ? `Quadro ${Math.max(0, regionIdx + 1)}/${guidedBoxes.length} · sem balão detectado`
+            : "Procurando balões…"}
+      </span>}
       {IS_LOCAL
         ? <span className="tool" aria-label="Guardado neste aparelho">✓ No aparelho</span>
         : <button className="tool" onClick={async () => {

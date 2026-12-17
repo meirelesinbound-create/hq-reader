@@ -10,7 +10,8 @@ automaticamente e você lê no celular, tablet ou notebook retomando de onde par
 > arcos/coleções e listas de leitura com ordem editável, favoritos, busca com
 > filtros (status, ano, ordenação; título/série/personagem/editora/arco),
 > leitor em modo página ou rolagem (webtoon), direção mangá (RTL) e modo
-> salvos por série, zoom guiado por região/quadro ao tocar, próxima edição,
+> salvos por série, zoom em balões de fala detectados na página (com
+> quadros como fallback), próxima edição,
 > download de edições para ler offline com sincronização de progresso ao
 > voltar a rede, e perfil com estatísticas e missões pessoais.
 > A Fase 1 segue valendo: autenticação de usuário único, upload retomável de
@@ -130,10 +131,15 @@ Segredos só via `.env`/ambiente — nunca no código. O `.env` está no
   `StoryArc`, que vira um arco navegável na ordem das edições. Nada é
   inventado: sem ComicInfo, vale o nome do arquivo.
 - **Leitor:** página ou rolagem vertical; RTL para mangá; preferências
-  guardadas por série. O **zoom guiado** detecta calhas entre quadros na
-  própria página (processamento local) e amplia região a região ao tocar;
-  toque duplo amplia a região tocada. É uma heurística — em páginas sem
-  calhas claras ela usa uma grade —, não detecção perfeita de balões.
+  guardadas por série. **Toque duplo num balão de fala** amplia só o balão
+  (com uma margem pequena); o **zoom guiado** percorre os balões/legendas
+  detectados na ordem de leitura, com contador na tela. A detecção roda
+  100% no aparelho: procura áreas claras pouco saturadas, com contorno e
+  texto escuro no interior, ignorando fundo/calhas brancas. Se nenhum balão
+  for detectado, o zoom guiado cai para quadros/regiões (calhas entre
+  quadros ou grade). Limitação honesta: balões coloridos, sem contorno ou
+  com texto muito claro podem não ser detectados — nesses casos vale o
+  fallback por quadro e a pinça manual.
 - **Offline:** baixe uma edição no aparelho (Cache API do PWA) e leia sem
   rede; o progresso feito offline sincroniza quando a conexão volta
   (escrita mais antiga nunca sobrescreve a mais nova). Downloads são
