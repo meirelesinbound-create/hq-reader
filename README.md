@@ -18,6 +18,36 @@ automaticamente e você lê no celular, tablet ou notebook retomando de onde par
 > nome do arquivo) e PWA instalável. Banco da Fase 1 é migrado
 > automaticamente, sem perder dados.
 
+## Versão web (abrir no iPhone, sem notebook) — local-first
+
+**https://meirelesinbound-create.github.io/hq-reader/**
+
+É a mesma experiência (prateleiras, arcos, listas, favoritos, busca/filtros,
+leitor página/webtoon/RTL, zoom guiado, perfil/estatísticas), mas **100% no
+aparelho**: você importa CBZ/ZIP/PDF pelo seletor de arquivos e as HQs, capas
+e progresso ficam guardados no navegador do iPhone (IndexedDB). Nenhum arquivo
+é enviado a servidor algum — a página pública abre vazia para qualquer pessoa;
+a sua biblioteca existe só no seu aparelho.
+
+**Instalar no iPhone:** abra o link no Safari → Compartilhar →
+**Adicionar à Tela de Início**. Depois disso abre como app e funciona offline.
+
+Limites honestos desta versão:
+
+- **Não sincroniza** com a versão notebook/Docker — são bibliotecas separadas.
+  Para levar a biblioteca de um aparelho a outro, use **Exportar/Importar
+  backup** na aba Perfil (arquivo `.zip` com edições, progresso e listas).
+- O **iOS pode apagar os dados** de apps web se o aparelho ficar sem espaço ou
+  muito tempo sem uso. O app pede armazenamento persistente e mostra o uso na
+  aba Perfil, mas backup periódico é a garantia real.
+- Formatos: **CBZ, ZIP e PDF** (PDF é renderizado no aparelho na importação).
+  CBR/CB7 continuam fora (licença/binário das bibliotecas gratuitas).
+- Arquivo corrompido aparece com o erro, sem travar os demais; repetido é
+  detectado por hash e não duplica.
+
+Para gerar/publicar o build estático: `npm run build:web` (gera
+`apps/web/dist-web/`; o build publicado fica na raiz da `main`, de onde o GitHub Pages serve).
+
 ## Rodar no notebook (Docker) — recomendado
 
 Pré-requisito: [Docker Desktop](https://www.docker.com/products/docker-desktop/) (gratuito para uso pessoal).

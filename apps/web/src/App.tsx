@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BookDTO, CollectionDTO, ListDTO, ProfileStats, ReaderDirection, ReaderMode, SeriesDTO } from "@hq/shared";
+import { IS_LOCAL, exportBackup, importBackup, importLocalFile, localApi, localImageUrl, localPageUrls, requestPersist, storageInfo } from "./local";
 
 const api = async (url: string, init?: RequestInit) => {
+  if (IS_LOCAL) return localApi(url, init);
   const r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `erro ${r.status}`);
   return r.json();
@@ -86,7 +88,8 @@ export default function App() {
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
   const notify = useCallback((msg: string) => { setNotice(msg); setTimeout(() => setNotice(""), 5000); }, []);
   useEffect(() => { api("/api/auth/status").then(setAuth).catch(() => setAuth({ needsSetup: false, authenticated: false })); }, []);
-  useEffect(() => { syncProgressQueue(); const on = () => syncProgressQueue(); addEventListener("online", on); return () => removeEventListener("online", on); }, []);
+  useEffect(() => { if (IS_LOCAL) { requestPersist(); return; }
+    syncProgressQueue(); const on = () => syncProgressQueue(); addEventListener("online", on); return () => removeEventListener("online", on); }, []);
   if (!auth) return <main className="center">Carregando…</main>;
   if (!auth.authenticated) return <Auth needsSetup={auth.needsSetup} onDone={() => api("/api/auth/status").then(setAuth)} />;
   if (reading) return <Reader key={reading.id} book={reading} notify={notify}
@@ -127,6 +130,14 @@ export default function App() {
 async function handleFiles(files: FileList | null, notify: (m: string) => void) {
   if (!files) return;
   for (const file of Array.from(files)) {
+    if (IS_LOCAL) {
+      try { notify(`Importando ${file.name}…`);
+        const r = await importLocalFile(file, (p) => notify(`Importando ${file.name}: ${p}%`));
+        notify(r.duplicate ? `"${file.name}" já estava na biblioteca.`
+          : r.error ? `⚠️ "${file.name}": ${r.error}` : `"${file.name}" importado para este aparelho.`);
+      } catch (e: any) { notify(`Erro em ${file.name}: ${e.message}`); }
+      continue;
+    }
     try { notify(`Enviando ${file.name}…`);
       const r = await uploadFile(file, (p) => notify(`Enviando ${file.name}: ${p}%`));
       notify(r.duplicate ? `"${file.name}" já estava na biblioteca.` : `"${file.name}" enviado, processando…`);
@@ -135,10 +146,10 @@ async function handleFiles(files: FileList | null, notify: (m: string) => void) 
 }
 function UploadButtons({ notify, refresh }: { notify: (m: string) => void; refresh: () => void }) {
   return <div className="actions">
-    <label className="btn primary">＋ Enviar HQs
+    <label className="btn primary">{IS_LOCAL ? "＋ Importar HQs" : "＋ Enviar HQs"}
       <input type="file" multiple accept=".cbz,.zip,.pdf" hidden
-        onChange={async (e) => { await handleFiles(e.target.files, notify); refresh(); }} /></label>
-    <button className="btn" onClick={async () => { const r = await post("/api/scan"); notify(`Varredura: ${r.added} novo(s), ${r.skipped} já conhecido(s).`); refresh(); }}>Varrer pasta</button>
+        onChange={async (e) => { await handleFiles(e.target.files, notify); refresh(); e.target.value = ""; }} /></label>
+    {!IS_LOCAL && <button className="btn" onClick={async () => { const r = await post("/api/scan"); notify(`Varredura: ${r.added} novo(s), ${r.skipped} já conhecido(s).`); refresh(); }}>Varrer pasta</button>}
   </div>;
 }
 interface Shared { refreshKey: number; refresh: () => void; notify: (m: string) => void;
@@ -154,8 +165,10 @@ const pct = (b: BookDTO) => b.pageCount ? Math.min(100, Math.round(((b.progressP
 
 function Cover({ bookId, title }: { bookId: number | null; title: string }) {
   const [broken, setBroken] = useState(false);
-  if (!bookId || broken) return <div className="cover placeholder" aria-hidden><span>{title.slice(0, 1).toUpperCase()}</span></div>;
-  return <img className="cover" src={`/api/books/${bookId}/cover?size=small`} alt="" loading="lazy" onError={() => setBroken(true)} />;
+  const [src, setSrc] = useState(IS_LOCAL ? "" : bookId ? `/api/books/${bookId}/cover?size=small` : "");
+  useEffect(() => { if (IS_LOCAL && bookId) localImageUrl(bookId, -1).then(setSrc).catch(() => setBroken(true)); }, [bookId]);
+  if (!bookId || broken || !src) return <div className="cover placeholder" aria-hidden><span>{title.slice(0, 1).toUpperCase()}</span></div>;
+  return <img className="cover" src={src} alt="" loading="lazy" onError={() => setBroken(true)} />;
 }
 function BookCard({ book, onOpen, wide }: { book: BookDTO; onOpen: () => void; wide?: boolean }) {
   return <button className={`card ${wide ? "wide" : ""}`} onClick={onOpen}>
@@ -194,17 +207,19 @@ function Shelf({ title, children, empty }: { title: string; children: React.Reac
 
 function Home(p: Shared & { goTab: (t: Tab) => void }) {
   const home = useData<any>("/api/home", [p.refreshKey], null);
-  useEffect(() => { const t = setInterval(p.refresh, 15000); return () => clearInterval(t); }, []); // eslint-disable-line
+  useEffect(() => { if (IS_LOCAL) return; const t = setInterval(p.refresh, 15000); return () => clearInterval(t); }, []); // eslint-disable-line
   if (!home) return <p className="muted pad">Carregando sua biblioteca…</p>;
   return <div className="pad">
     <header className="hero">
       <div><p className="eyebrow">Sua biblioteca pessoal</p><h1>HQ Reader</h1>
-      <p className="muted">{home.totalBooks} {home.totalBooks === 1 ? "edição pronta" : "edições prontas"} para ler, onde você estiver.</p></div>
+      <p className="muted">{home.totalBooks} {home.totalBooks === 1 ? "edição pronta" : "edições prontas"} para ler{IS_LOCAL ? " neste aparelho" : ", onde você estiver"}.</p></div>
       <UploadButtons notify={p.notify} refresh={p.refresh} />
     </header>
     {home.totalBooks === 0 && <div className="empty-box">
       <h2>Comece sua estante</h2>
-      <p>Envie arquivos CBZ, ZIP ou PDF das suas HQs — eles são organizados por série e arco automaticamente, com capa e ordem de leitura.</p>
+      <p>{IS_LOCAL
+        ? "Importe arquivos CBZ, ZIP ou PDF das suas HQs — eles ficam guardados só neste aparelho, organizados por série e arco automaticamente. Esta versão web não sincroniza com o notebook."
+        : "Envie arquivos CBZ, ZIP ou PDF das suas HQs — eles são organizados por série e arco automaticamente, com capa e ordem de leitura."}</p>
       <UploadButtons notify={p.notify} refresh={p.refresh} /></div>}
     <Shelf title="Continuar lendo">{home.continueReading.map((b: BookDTO) => <BookCard key={b.id} book={b} wide onOpen={() => p.read(b)} />)}</Shelf>
     <Shelf title="Séries em destaque">{home.featuredSeries.map((s: SeriesDTO) => <SeriesCard key={s.id} s={s} onOpen={() => p.openSeries(s.id)} />)}</Shelf>
@@ -412,7 +427,8 @@ function BookScreen(p: Shared & { book: BookDTO; back: () => void }) {
           <button className="btn" aria-pressed={book.favorite} onClick={async () => {
             if (book.favorite) await del(`/api/favorites/${book.id}`); else await post(`/api/favorites/${book.id}`);
             setBook({ ...book, favorite: !book.favorite }); p.refresh(); }}>{book.favorite ? "★ Favorito" : "☆ Favoritar"}</button>
-          {book.status === "ready" && (downloaded
+          {book.status === "ready" && IS_LOCAL && <span className="btn" aria-label="Guardado neste aparelho">✓ Neste aparelho</span>}
+          {book.status === "ready" && !IS_LOCAL && (downloaded
             ? <button className="btn" onClick={async () => { await removeDownload(book.id); setDownloaded(false); p.notify("Download removido do aparelho."); }}>Remover download</button>
             : <button className="btn" disabled={dlPct !== null} onClick={async () => {
                 try { setDlPct(0); await downloadBook(book, setDlPct); setDownloaded(true); p.notify("Baixado: dá para ler sem internet."); }
@@ -443,6 +459,8 @@ function BookScreen(p: Shared & { book: BookDTO; back: () => void }) {
 function Profile(p: Shared) {
   const stats = useData<ProfileStats | null>("/api/profile/stats", [p.refreshKey], null);
   const [downloads, setDownloads] = useState(loadDownloads());
+  const [storage, setStorage] = useState<{ usage: number; quota: number; persisted: boolean } | null>(null);
+  useEffect(() => { if (IS_LOCAL) storageInfo().then(setStorage); }, [p.refreshKey]);
   const totalBytes = Object.values(downloads).reduce((a, d) => a + d.bytes, 0);
   const maxDay = Math.max(1, ...(stats?.last7Days.map((d) => d.pages) ?? [1]));
   return <div className="pad">
@@ -465,18 +483,48 @@ function Profile(p: Shared) {
         <div className="day-bar"><i style={{ height: `${Math.round((d.pages / maxDay) * 100)}%` }} /></div>
         <small>{d.pages}</small><small className="muted">{d.day.slice(8)}/{d.day.slice(5, 7)}</small></div>)}</div>
     </>}
-    <h2>Downloads neste aparelho</h2>
+    {IS_LOCAL && <>
+      <h2>Armazenamento neste aparelho</h2>
+      <p className="muted">Suas HQs e o progresso ficam só neste aparelho (nada é enviado a servidor algum)
+        e esta versão não sincroniza com o notebook.
+        {storage && <> Uso atual: {(storage.usage / 1024 / 1024).toFixed(1)} MB
+          {storage.quota ? ` de ~${(storage.quota / 1024 / 1024 / 1024).toFixed(1)} GB disponíveis` : ""}.
+          {storage.persisted ? " Armazenamento persistente concedido." : " Armazenamento persistente ainda não concedido."}</>}
+        {" "}Atenção: o iOS pode apagar os dados de sites/apps web se o aparelho ficar sem espaço ou
+        muito tempo sem uso — exporte um backup de vez em quando.</p>
+      <div className="actions">
+        <button className="btn" onClick={async () => {
+          const blob = await exportBackup();
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob); a.download = "hq-reader-backup.zip"; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+          p.notify("Backup exportado.");
+        }}>Exportar backup</button>
+        <label className="btn">Importar backup
+          <input type="file" accept=".zip" hidden onChange={async (e) => {
+            const f = e.target.files?.[0]; if (!f) return;
+            try { const r = await importBackup(f); p.notify(`Backup importado: ${r.books} edição(ões).`); p.refresh(); }
+            catch (err: any) { p.notify(`Erro no backup: ${err.message}`); }
+            e.target.value = "";
+          }} /></label>
+        {storage && !storage.persisted && <button className="btn" onClick={async () => {
+          const ok = await requestPersist(); setStorage(await storageInfo());
+          p.notify(ok ? "Armazenamento persistente concedido." : "O navegador não concedeu armazenamento persistente agora.");
+        }}>Proteger dados no aparelho</button>}
+      </div>
+    </>}
+    {!IS_LOCAL && <><h2>Downloads neste aparelho</h2>
     {Object.keys(downloads).length === 0 ? <p className="muted">Nenhuma edição baixada. Abra uma edição e toque em “Baixar p/ offline”.</p> : <>
       <p className="muted">{Object.keys(downloads).length} edição(ões) · {(totalBytes / 1024 / 1024).toFixed(1)} MB</p>
       <div className="edition-list">{Object.entries(downloads).map(([id, d]) => <div key={id} className="edition-row">
         <span className="edition-info"><strong>{d.title}</strong><small>{d.seriesName} · {d.pageCount} páginas · {(d.bytes / 1024 / 1024).toFixed(1)} MB</small></span>
         <button className="btn small" onClick={async () => { await removeDownload(+id); setDownloads(loadDownloads()); }}>Remover</button>
-      </div>)}</div></>}
+      </div>)}</div></>}</>}
     <h2>Biblioteca</h2>
     <UploadButtons notify={p.notify} refresh={p.refresh} />
-    <div className="actions" style={{ marginTop: 16 }}>
+    {!IS_LOCAL && <div className="actions" style={{ marginTop: 16 }}>
       <button className="btn" onClick={async () => { await post("/api/auth/logout"); location.reload(); }}>Sair</button>
-    </div>
+    </div>}
   </div>;
 }
 function Auth({ needsSetup, onDone }: { needsSetup: boolean; onDone: () => void }) {
@@ -551,7 +599,12 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTap = useRef(0); const pinch = useRef(0); const saveTimer = useRef<any>(null);
   const rtl = direction === "rtl";
-  const pageUrl = (i: number) => `/api/books/${book.id}/pages/${i}?w=1400`;
+  const [pageUrls, setPageUrls] = useState<string[]>([]);
+  useEffect(() => {
+    if (IS_LOCAL) localPageUrls(book.id, book.pageCount).then(setPageUrls).catch(() => {});
+    else setPageUrls(Array.from({ length: book.pageCount }, (_, i) => `/api/books/${book.id}/pages/${i}?w=1400`));
+  }, [book.id, book.pageCount]);
+  const pageUrl = (i: number) => pageUrls[i] ?? "";
   const persistPrefs = useCallback((m: ReaderMode, d: ReaderDirection) => {
     put(`/api/series/${book.seriesId}/preferences`, { mode: m, direction: d }).catch(() => {});
   }, [book.seriesId]);
@@ -587,7 +640,7 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
     go(page + dir);
   }, [guided, mode, regions, regionIdx, page, book.pageCount, go, applyRegion, rtl]);
   useEffect(() => { setRegions([]); setRegionIdx(-1); }, [page, direction]);
-  useEffect(() => { [1, 2, 3].forEach((d) => { if (page + d < book.pageCount) new Image().src = pageUrl(page + d); }); }, [page]); // eslint-disable-line
+  useEffect(() => { [1, 2, 3].forEach((d) => { const u = pageUrl(page + d); if (u) new Image().src = u; }); }, [page, pageUrls]); // eslint-disable-line
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -649,10 +702,12 @@ function Reader({ book, onClose, onOpenBook, notify }: { book: BookDTO; onClose:
         onClick={() => { const d = rtl ? "ltr" : "rtl"; setDirection(d); persistPrefs(mode, d); }}>Mangá RTL</button>
       <button className={guided ? "tool active" : "tool"} aria-pressed={guided}
         onClick={() => { setGuided(!guided); setRegionIdx(-1); if (guided) applyRegion(null); }}>Zoom guiado</button>
-      <button className="tool" onClick={async () => {
-        if (downloaded) { await removeDownload(book.id); setDownloaded(false); notify("Download removido."); }
-        else { try { await downloadBook(book, () => {}); setDownloaded(true); notify("Baixado para ler offline."); } catch (e: any) { notify(e.message); } }
-      }}>{downloaded ? "✓ Offline" : "⬇ Offline"}</button>
+      {IS_LOCAL
+        ? <span className="tool" aria-label="Guardado neste aparelho">✓ No aparelho</span>
+        : <button className="tool" onClick={async () => {
+            if (downloaded) { await removeDownload(book.id); setDownloaded(false); notify("Download removido."); }
+            else { try { await downloadBook(book, () => {}); setDownloaded(true); notify("Baixado para ler offline."); } catch (e: any) { notify(e.message); } }
+          }}>{downloaded ? "✓ Offline" : "⬇ Offline"}</button>}
       {nextBook && <button className="tool" onClick={() => onOpenBook(nextBook)}>Próxima edição ›</button>}
     </div>}
     {mode === "page" ? <>

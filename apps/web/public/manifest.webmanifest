@@ -1,3 +1,18 @@
-{ "name": "HQ Reader", "short_name": "HQ Reader", "start_url": "/", "display": "standalone",
-  "background_color": "#111318", "theme_color": "#111318", "lang": "pt-BR",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }
+{
+  "name": "HQ Reader",
+  "short_name": "HQ Reader",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#111318",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
