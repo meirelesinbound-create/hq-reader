@@ -1,0 +1,119 @@
+# 📚 HQ Reader
+
+Biblioteca e leitor de HQs/quadrinhos/mangás **pessoal e self-hosted**, no espírito
+de Komga/Kavita/Panels: você sobe seus arquivos, eles são organizados por série
+automaticamente e você lê no celular, tablet ou notebook retomando de onde parou.
+
+> **Fase 1 (MVP)** — autenticação de usuário único, upload retomável de
+> CBZ/ZIP/PDF, varredura de pasta, agrupamento por série (ComicInfo.xml ou nome
+> do arquivo), grade com capas, leitor de página única com toque/deslizar/zoom/
+> teclado, progresso sincronizado entre dispositivos e PWA instalável.
+> CBR/CB7, página dupla, modo mangá, rolagem vertical, coleções e offline
+> chegam na Fase 2.
+
+## Rodar no notebook (Docker) — recomendado
+
+Pré-requisito: [Docker Desktop](https://www.docker.com/products/docker-desktop/) (gratuito para uso pessoal).
+
+```bash
+git clone https://github.com/meirelesinbound-create/hq-reader.git
+cd hq-reader
+cp .env.example .env        # edite e defina ADMIN_PASSWORD (ou deixe vazio e crie no 1º acesso)
+docker compose up -d --build
+```
+
+Abra <http://localhost:8080>, crie/entre com sua senha e envie suas HQs
+(arrastar e soltar, ou botão **Enviar HQs**). Os dados ficam em `./data`
+(banco SQLite, biblioteca, capas e cache) — é essa pasta que você faz backup.
+
+Para importar uma pasta que já existe no notebook/NAS, descomente o volume
+opcional no `docker-compose.yml` apontando para ela e clique em **Varrer pasta**.
+
+## Acessar do iPhone fora de casa (grátis, sem abrir porta)
+
+O servidor roda no seu notebook; para ler de qualquer lugar, use um túnel
+gratuito em vez de expor a porta 8080 na internet:
+
+- **Tailscale** (recomendado): instale no notebook e no iPhone, entre com a
+  mesma conta e acesse `http://<nome-do-notebook>:8080` de qualquer rede.
+  É uma VPN privada só sua; nada fica público.
+- **Cloudflare Tunnel**: `cloudflared tunnel --url http://localhost:8080`
+  gera um endereço HTTPS. Como ele fica acessível a quem tiver o link,
+  mantenha a senha forte (a tela de login tem limite de tentativas).
+
+No iPhone, abra o endereço no Safari → Compartilhar → **Adicionar à Tela de
+Início** para instalar como app (PWA). O progresso sincroniza: pare na página
+12 no celular e retome no notebook.
+
+> O notebook precisa estar ligado (e sem suspender) para servir as HQs fora de
+> casa. Se um dia quiser 24/7, um mini PC/NAS em casa roda o mesmo compose.
+
+## Rodar sem Docker (desenvolvimento)
+
+Requer Node.js 22+.
+
+```bash
+npm install
+npm run build
+ADMIN_PASSWORD='uma-senha-forte' npm start   # http://localhost:8080
+# desenvolvimento com recarga: npm run dev (web em :5173, API em :8080)
+```
+
+## Configuração (variáveis de ambiente)
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `PORT` | `8080` | Porta do servidor |
+| `DATA_DIR` | `./data` | Banco, biblioteca, cache |
+| `LIBRARY_DIR` | `$DATA_DIR/library` | Pasta monitorada/varrida |
+| `ADMIN_PASSWORD` | — | Senha inicial (senão, criada no 1º acesso) |
+| `MAX_UPLOAD_MB` | `2048` | Limite por arquivo enviado |
+
+Segredos só via `.env`/ambiente — nunca no código. O `.env` está no
+`.gitignore`; o repositório é público e não contém dados pessoais.
+
+## Como funciona
+
+- **Formatos (Fase 1):** CBZ, ZIP e PDF. Páginas são lidas de dentro do
+  arquivo, sem descompactar a edição no disco; PDF é renderizado por página.
+- **Organização:** `ComicInfo.xml` tem prioridade; senão, o nome do arquivo é
+  interpretado (`Batman (2016) #050.cbz`, `One Piece v01.cbz`,
+  `Saga - Chapter 12.cbz`). Capas e páginas são servidas em WEBP
+  redimensionadas para a tela, com cache.
+- **Upload retomável:** envio em blocos; se a conexão cair, continua de onde
+  parou. Arquivo repetido é detectado por hash SHA-256 e não duplica.
+- **Arquivo corrompido** aparece na biblioteca com o erro, sem travar a fila.
+- **Segurança:** senha com scrypt, sessão por cookie httpOnly, limite de
+  tentativas de login, cabeçalhos de segurança (CSP etc.), limites contra
+  zip bomb e páginas gigantes.
+
+## Backup e atualização
+
+- **Backup:** pare o container (`docker compose down`) e copie a pasta
+  `./data` inteira. Restaurar = colocar a pasta de volta e subir.
+- **Atualizar:** `git pull && docker compose up -d --build` (os dados em
+  `./data` são preservados).
+
+## Testes
+
+```bash
+npm test          # unitários (parsing/ordenação) + integração ponta a ponta da API
+npm run typecheck
+```
+
+Os testes geram HQs sintéticas (3 séries + PDF + arquivo corrompido) e cobrem
+scan/agrupamento, capa/página, upload em blocos com dedupe, progresso entre
+sessões e bloqueio sem login.
+
+## Estrutura
+
+```
+apps/web        React + Vite (PWA: biblioteca + leitor)
+apps/server     Fastify + SQLite (API, fila de processamento, uploads)
+packages/shared Parsing de nomes, ordenação natural, tipos
+docs/           Proposta de arquitetura e decisões
+```
+
+Decisões e trade-offs: SQLite embutido do Node (`node:sqlite`, sem dependência
+nativa), fila de jobs no próprio SQLite (sem Redis), MuPDF em WebAssembly para
+PDF e `sharp` para imagens — tudo gratuito e self-hosted, sem custo por uso.

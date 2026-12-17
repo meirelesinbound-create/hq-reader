@@ -1,0 +1,19 @@
+:root { color-scheme: dark; --bg:#111318; --card:#1b1f27; --text:#f2f3f5; --muted:#9aa3b2; --accent:#f5c518; }
+* { box-sizing: border-box; } body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; }
+.layout { max-width:1200px; margin:0 auto; padding:16px; }
+header { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } header h1 { font-size:22px; cursor:pointer; margin:0 auto 0 0; }
+input, button, .btn { min-height:44px; border-radius:10px; border:1px solid #333a47; background:var(--card); color:var(--text); padding:10px 14px; font-size:16px; }
+.btn { cursor:pointer; display:inline-flex; align-items:center; } .primary { background:var(--accent); color:#111; font-weight:700; border:none; width:100%; justify-content:center; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:16px; }
+.card { display:flex; flex-direction:column; gap:6px; text-align:left; padding:10px; cursor:pointer; height:auto; }
+.card img { width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:8px; background:#000; }
+.card small { color:var(--muted); } .bar { height:4px; background:#333; border-radius:2px; } .bar i { display:block; height:100%; background:var(--accent); border-radius:2px; }
+.notice { background:#24304a; padding:10px 14px; border-radius:10px; } .empty { color:var(--muted); font-size:18px; padding:48px 0; text-align:center; }
+.center { min-height:100dvh; display:grid; place-items:center; padding:20px; } .center form { display:grid; gap:12px; width:min(360px,100%); }
+.error { color:#ff7b72; }
+.reader { position:fixed; inset:0; background:#000; display:flex; flex-direction:column; }
+.reader-top, .reader-bottom { display:flex; gap:12px; align-items:center; padding:10px 14px; background:rgba(17,19,24,.92); z-index:2; }
+.reader-top span:nth-child(2) { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reader-bottom input { flex:1; }
+.page-wrap { flex:1; display:grid; place-items:center; overflow:hidden; touch-action:none; }
+.page-wrap img { max-width:100%; max-height:100%; object-fit:contain; user-select:none; -webkit-user-drag:none; }

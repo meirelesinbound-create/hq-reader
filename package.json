@@ -1,0 +1,15 @@
+{
+  "name": "hq-reader",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "npm run dev -w @hq/server & npm run dev -w @hq/web",
+    "build": "npm run build -w @hq/shared && npm run build -w @hq/web && npm run build -w @hq/server",
+    "start": "npm run start -w @hq/server",
+    "test": "npm run test -w @hq/shared && npm run test -w @hq/server",
+    "typecheck": "npm run typecheck -w @hq/shared && npm run typecheck -w @hq/server && npm run typecheck -w @hq/web"
+  },
+  "engines": { "node": ">=22" }
+}

@@ -1,0 +1,4 @@
+{ "name": "@hq/server", "version": "0.1.0", "type": "module", "main": "dist/index.js",
+  "scripts": { "dev": "tsx watch src/index.ts", "build": "tsc -p tsconfig.json", "start": "node dist/index.js", "typecheck": "tsc -p tsconfig.json --noEmit", "test": "vitest run" },
+  "dependencies": { "@fastify/cookie": "^11.0.0", "@fastify/static": "^8.0.0", "@hq/shared": "*", "fast-xml-parser": "^4.5.0", "fastify": "^5.2.0", "mupdf": "^1.3.0", "sharp": "^0.33.5", "yauzl": "^3.2.0" },
+  "devDependencies": { "@types/node": "^22.0.0", "@types/yauzl": "^2.10.0", "fflate": "^0.8.2", "pdf-lib": "^1.17.1", "tsx": "^4.19.0", "typescript": "^5.7.0", "vitest": "^3.0.0" } }
